@@ -162,6 +162,12 @@
       placeholder: 'https://wa.me/919876543210',
       icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>`
     },
+    upi: {
+      label: 'Pay Here (UPI)',
+      sub: 'GPay · PhonePe · Paytm · BHIM',
+      placeholder: 'Enter UPI ID (e.g. 9876543210@ybl)',
+      icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12"/><path d="M6 8h12"/><path d="M6 13l8.5 8"/><path d="M6 13h3a4 4 0 0 0 0-8"/></svg>`
+    },
     facebook: {
       label: 'Follow on Facebook',
       sub: 'Like our page',
@@ -198,13 +204,22 @@
     el._timer = setTimeout(() => el.classList.add('hidden'), 2800);
   }
 
-  function normalizeUrl(raw, linkType = '') {
+  function normalizeUrl(raw, linkType = '', bizName = '') {
     let s = String(raw || '').trim();
     if (!s) return '';
+    if (linkType === 'upi') {
+      if (/^upi:\/\/pay/i.test(s)) return s;
+      // Convert plain UPI ID (e.g. shop@okicici) to standard NPCI UPI intent link
+      if (/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(s)) {
+        const pn = encodeURIComponent((bizName || 'Merchant').trim());
+        return `upi://pay?pa=${encodeURIComponent(s)}&pn=${pn}&cu=INR`;
+      }
+      return s;
+    }
     if (linkType === 'google_review' && /^ChIJ[A-Za-z0-9_-]{10,}$/.test(s)) {
       return `https://search.google.com/local/writereview?placeid=${encodeURIComponent(s)}`;
     }
-    if (!/^(https?:|mailto:|tel:|whatsapp:)/i.test(s)) {
+    if (!/^(https?:|mailto:|tel:|whatsapp:|upi:)/i.test(s)) {
       s = 'https://' + s.replace(/^\/+/, '');
     }
     if (linkType === 'google_review') {
@@ -605,13 +620,14 @@
       ? activeLinks
           .map((l, idx) => {
             const p = PRESETS[l.type] || PRESETS.custom;
-            const href = normalizeUrl(l.url, l.type);
+            const href = normalizeUrl(l.url, l.type, card.business_name);
             const isOdd = idx % 2 === 0;
             const btnBg = isOdd ? t.btnOddBg : t.btnEvenBg;
             const btnText = isOdd ? t.btnOddText : t.btnEvenText;
             const hasSuggestions = l.type === 'google_review' && Array.isArray(l.suggestions) && l.suggestions.length > 0;
+            const isDirectAppScheme = l.type === 'upi' || /^upi:|^tel:|^mailto:/i.test(href);
             return `
-              <a class="hub-link-btn" href="${esc(href)}" ${hasSuggestions ? `data-review-idx="${idx}"` : `target="_blank" rel="noopener noreferrer"`} style="background:${btnBg};color:${btnText};">
+              <a class="hub-link-btn" href="${esc(href)}" ${hasSuggestions ? `data-review-idx="${idx}"` : (isDirectAppScheme ? '' : `target="_blank" rel="noopener noreferrer"`)} style="background:${btnBg};color:${btnText};">
                 <span class="hub-link-icon">${p.icon}</span>
                 <span class="hub-link-text">
                   <span>${esc(l.label || p.label)}</span>
@@ -863,6 +879,7 @@
                 <button type="button" class="chip" data-add="instagram">+ Instagram</button>
                 <button type="button" class="chip" data-add="youtube">+ YouTube</button>
                 <button type="button" class="chip" data-add="whatsapp">+ WhatsApp</button>
+                <button type="button" class="chip" data-add="upi">+ Pay Here (UPI)</button>
                 <button type="button" class="chip" data-add="facebook">+ Facebook</button>
                 <button type="button" class="chip" data-add="website">+ Website</button>
                 <button type="button" class="chip" data-add="custom">+ Custom Link</button>
@@ -971,7 +988,7 @@
               const resolved = await resolveShortMapsUrl(rawUrl.trim());
               if (resolved) rawUrl = resolved;
             }
-            const base = { ...l, url: normalizeUrl(rawUrl, l.type), label: l.label.trim(), sub: (l.sub || '').trim() };
+            const base = { ...l, url: normalizeUrl(rawUrl, l.type, businessName), label: l.label.trim(), sub: (l.sub || '').trim() };
             if (l.type === 'google_review') {
               base.suggestions = getDefaultReviewSuggestions(businessName);
             }
