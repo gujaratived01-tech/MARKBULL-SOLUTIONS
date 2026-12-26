@@ -159,7 +159,7 @@
     whatsapp: {
       label: 'Chat on WhatsApp',
       sub: 'Message us directly',
-      placeholder: 'https://wa.me/919876543210',
+      placeholder: 'Enter mobile number (e.g. 9876543210)',
       icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>`
     },
     upi: {
@@ -207,6 +207,13 @@
   function normalizeUrl(raw, linkType = '', bizName = '') {
     let s = String(raw || '').trim();
     if (!s) return '';
+    if (linkType === 'whatsapp') {
+      if (/^https?:\/\//i.test(s)) return s;
+      if (/^wa\.me\//i.test(s)) return 'https://' + s;
+      const digits = s.replace(/[^\d]/g, '');
+      if (digits.length === 10) return `https://wa.me/91${digits}`;
+      if (digits.length > 0) return `https://wa.me/${digits}`;
+    }
     if (linkType === 'upi') {
       if (/^upi:\/\/pay/i.test(s)) return s;
       // Convert plain UPI ID (e.g. shop@okicici) to standard NPCI UPI intent link
@@ -625,9 +632,9 @@
             const btnBg = isOdd ? t.btnOddBg : t.btnEvenBg;
             const btnText = isOdd ? t.btnOddText : t.btnEvenText;
             const hasSuggestions = l.type === 'google_review' && Array.isArray(l.suggestions) && l.suggestions.length > 0;
-            const isDirectAppScheme = l.type === 'upi' || /^upi:|^tel:|^mailto:/i.test(href);
+            const isUpiScheme = /^upi:\/\/pay/i.test(href);
             return `
-              <a class="hub-link-btn" href="${esc(href)}" ${hasSuggestions ? `data-review-idx="${idx}"` : (isDirectAppScheme ? '' : `target="_blank" rel="noopener noreferrer"`)} style="background:${btnBg};color:${btnText};">
+              <a class="hub-link-btn" href="${esc(href)}" ${hasSuggestions ? `data-review-idx="${idx}"` : (isUpiScheme ? `data-upi-idx="${idx}"` : `target="_blank" rel="noopener noreferrer"`)} style="background:${btnBg};color:${btnText};">
                 <span class="hub-link-icon">${p.icon}</span>
                 <span class="hub-link-text">
                   <span>${esc(l.label || p.label)}</span>
@@ -666,6 +673,70 @@
         openReviewSuggestionsModal(link, normalizeUrl(link.url, link.type));
       };
     });
+
+    document.querySelectorAll('[data-upi-idx]').forEach((el) => {
+      el.onclick = (e) => {
+        e.preventDefault();
+        const link = activeLinks[Number(el.getAttribute('data-upi-idx'))];
+        openUpiPayModal(normalizeUrl(link.url, 'upi', card.business_name), card.business_name);
+      };
+    });
+  }
+
+  function openUpiPayModal(upiUrl, bizName) {
+    const root = document.getElementById('rev-modal-root');
+    const paMatch = String(upiUrl).match(/[?&]pa=([^&]+)/i);
+    const upiId = paMatch ? decodeURIComponent(paMatch[1]) : upiUrl;
+
+    root.innerHTML = `
+      <div class="rev-modal-backdrop">
+        <div class="rev-modal" style="text-align:center;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <span class="kicker" style="color:#d4af37;">UPI PAYMENT</span>
+            <button id="upi-close" class="btn btn-secondary btn-sm">✕</button>
+          </div>
+          <h2 style="font-size:18px;font-weight:800;margin-bottom:4px;">${esc(bizName || 'Pay via UPI')}</h2>
+          <p style="font-size:12px;color:#999999;margin-bottom:16px;">
+            Copy UPI ID or Save QR to scan in GPay / PhonePe / Paytm
+          </p>
+          <div style="background:#ffffff;padding:16px;display:inline-flex;flex-direction:column;align-items:center;gap:8px;border-radius:12px;margin-bottom:14px;">
+            <div id="upi-qr-box"></div>
+            <span style="color:#080808;font-size:12px;font-weight:700;">${esc(upiId)}</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <button type="button" id="upi-copy-btn" class="btn btn-primary btn-block">Copy UPI ID (${esc(upiId)})</button>
+            <button type="button" id="upi-save-qr" class="btn btn-secondary btn-block">Save UPI QR Image</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    new QRCode(document.getElementById('upi-qr-box'), {
+      text: upiUrl,
+      width: 180,
+      height: 180,
+      correctLevel: QRCode.CorrectLevel.M
+    });
+
+    document.getElementById('upi-close').onclick = () => { root.innerHTML = ''; };
+    document.getElementById('upi-copy-btn').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(upiId);
+        toast('UPI ID copied! Paste in GPay / PhonePe / Paytm');
+      } catch (_) {
+        toast(upiId);
+      }
+    };
+    document.getElementById('upi-save-qr').onclick = () => {
+      const box = document.getElementById('upi-qr-box');
+      const src = box?.querySelector('canvas')?.toDataURL('image/png') || box?.querySelector('img')?.src;
+      if (!src) return;
+      const a = document.createElement('a');
+      a.href = src;
+      a.download = `upi-${upiId}.png`;
+      a.click();
+      toast('QR saved — scan from Gallery in any UPI app');
+    };
   }
 
   function openReviewSuggestionsModal(link, targetUrl) {
@@ -1097,8 +1168,8 @@
         };
         urlInput.onblur = (e) => {
           const val = e.target.value.trim();
-          if (val && links[idx].type === 'google_review') {
-            const fixed = normalizeUrl(val, 'google_review');
+          if (val && (links[idx].type === 'google_review' || links[idx].type === 'whatsapp')) {
+            const fixed = normalizeUrl(val, links[idx].type);
             links[idx].url = fixed;
             e.target.value = fixed;
           }
