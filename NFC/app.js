@@ -1485,9 +1485,8 @@
           <div class="qr-grid" id="qr-grid">
             ${ids.map((id) => `
               <div class="qr-tile">
-                <div style="font-weight:800;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;">${esc(id)}</div>
                 <div id="qr-box-${id}"></div>
-                <div style="font-size:10px;color:#555555;word-break:break-all;">${esc(getCardUrl(id))}</div>
+                <div style="font-weight:800;font-size:13px;letter-spacing:0.1em;text-transform:uppercase;color:#080808;">${esc(id)}</div>
                 <button class="btn btn-secondary btn-sm no-print" data-dl-qr="${id}" style="color:#080808;border-color:#080808;">Download PNG</button>
               </div>
             `).join('')}
@@ -1505,6 +1504,26 @@
       });
     });
 
+    function buildLabeledQrDataUrl(id) {
+      const box = document.getElementById(`qr-box-${id}`);
+      const source = box?.querySelector('canvas') || box?.querySelector('img');
+      if (!source) return null;
+      const out = document.createElement('canvas');
+      out.width = 400;
+      out.height = 460;
+      const ctx = out.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, out.width, out.height);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(source, 40, 32, 320, 320);
+      ctx.fillStyle = '#080808';
+      ctx.font = '800 24px Inter, Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(id), out.width / 2, 404);
+      return out.toDataURL('image/png');
+    }
+
     document.getElementById('qr-print').onclick = () => window.print();
     document.getElementById('qr-close').onclick = () => { root.innerHTML = ''; };
     document.getElementById('qr-zip').onclick = async () => {
@@ -1515,10 +1534,7 @@
       const zip = new window.JSZip();
       let count = 0;
       ids.forEach((id) => {
-        const box = document.getElementById(`qr-box-${id}`);
-        const canvas = box?.querySelector('canvas');
-        const img = box?.querySelector('img');
-        const src = canvas ? canvas.toDataURL('image/png') : img?.src;
+        const src = buildLabeledQrDataUrl(id);
         if (src && src.startsWith('data:image/png;base64,')) {
           zip.file(`${id}.png`, src.split(',')[1], { base64: true });
           count++;
@@ -1535,14 +1551,11 @@
     document.querySelectorAll('[data-dl-qr]').forEach((btn) => {
       btn.onclick = () => {
         const id = btn.getAttribute('data-dl-qr');
-        const box = document.getElementById(`qr-box-${id}`);
-        const canvas = box.querySelector('canvas');
-        const img = box.querySelector('img');
-        const src = canvas ? canvas.toDataURL('image/png') : img?.src;
+        const src = buildLabeledQrDataUrl(id);
         if (!src) return;
         const a = document.createElement('a');
         a.href = src;
-        a.download = `markbull-card-${id}-qr.png`;
+        a.download = `${id}.png`;
         a.click();
       };
     });
