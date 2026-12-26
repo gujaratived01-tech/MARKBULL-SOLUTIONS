@@ -312,6 +312,43 @@
     }).catch(() => {});
   }
 
+  function deleteCardFromGoogleSheet(id) {
+    const url = (cfg.GOOGLE_SHEET_WEBHOOK_URL || '').trim();
+    if (!url || !id) return;
+    fetch(url, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ action: 'delete', id: String(id) })
+    }).catch(() => {});
+  }
+
+  function syncAllCardsToGoogleSheet(cardsArray) {
+    const url = (cfg.GOOGLE_SHEET_WEBHOOK_URL || '').trim();
+    if (!url) return;
+    const payload = {
+      action: 'syncAll',
+      cards: (cardsArray || []).map((c) => ({
+        id: c.id,
+        card_type: inferCardType(c.id, c.card_type),
+        status: c.status || 'unconfigured',
+        business_name: c.business_name || '',
+        owner_name: c.owner_name || '',
+        owner_phone: c.owner_phone || '',
+        scan_count: c.scan_count || 0,
+        created_at: c.created_at || new Date().toISOString(),
+        updated_at: c.updated_at || new Date().toISOString(),
+        card_url: getCardUrl(c.id)
+      }))
+    };
+    fetch(url, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify(payload)
+    }).catch(() => {});
+  }
+
   function getBaseUrl() {
     if (cfg.PUBLIC_BASE_URL) {
       return cfg.PUBLIC_BASE_URL.replace(/\/+$/, '') + '/';
@@ -526,10 +563,12 @@
       if (!isSupabaseConfigured) {
         if (password !== demoGetPass()) throw new Error('Invalid admin password');
         demoSaveCards(demoLoadCards().filter((c) => String(c.id) !== String(id)));
+        deleteCardFromGoogleSheet(id);
         return true;
       }
       const { data, error } = await sb.rpc('admin_delete_card', { p_password: password, p_id: String(id) });
       if (error) throw error;
+      deleteCardFromGoogleSheet(id);
       return data;
     },
 
@@ -1272,6 +1311,7 @@
       let cards = [];
       try {
         cards = await api.listCards(password);
+        syncAllCardsToGoogleSheet(cards);
       } catch (err) {
         setSessionPass('');
         toast('Session expired, login again');
