@@ -964,15 +964,20 @@
           toast('Enter a Business / Client Name');
           return;
         }
-        const cleanedLinks = links
-          .map((l) => {
-            const base = { ...l, url: normalizeUrl(l.url, l.type), label: l.label.trim(), sub: (l.sub || '').trim() };
+        const cleanedLinks = await Promise.all(
+          links.map(async (l) => {
+            let rawUrl = l.url;
+            if (l.type === 'google_review' && /^https?:\/\/(maps\.app\.goo\.gl|goo\.gl)\//i.test(rawUrl.trim())) {
+              const resolved = await resolveShortMapsUrl(rawUrl.trim());
+              if (resolved) rawUrl = resolved;
+            }
+            const base = { ...l, url: normalizeUrl(rawUrl, l.type), label: l.label.trim(), sub: (l.sub || '').trim() };
             if (l.type === 'google_review') {
               base.suggestions = getDefaultReviewSuggestions(businessName);
             }
             return base;
           })
-          .filter((l) => l.url.length > 0);
+        ).then((arr) => arr.filter((l) => l.url.length > 0));
 
         if (!cleanedLinks.length) {
           toast('Add at least one link URL');
