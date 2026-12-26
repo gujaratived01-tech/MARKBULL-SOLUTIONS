@@ -1232,6 +1232,7 @@
           ${demoBannerHtml()}
           ${navbarHtml(`
             <button id="btn-batch-qr" class="btn btn-primary btn-sm">+ Generate QR</button>
+            <button id="btn-bulk-qr-all" class="btn btn-secondary btn-sm">Bulk QR Sheet</button>
             ${cfg.GOOGLE_SHEET_URL ? `<a href="${esc(cfg.GOOGLE_SHEET_URL)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Google Sheet ↗</a>` : ''}
             <button id="btn-change-pass" class="btn btn-secondary btn-sm">Password</button>
             <button id="btn-logout" class="btn btn-secondary btn-sm">Logout</button>
@@ -1328,6 +1329,10 @@
           showLogin();
         };
         document.getElementById('btn-batch-qr').onclick = () => openBatchModal(cards, password, () => loadDashboard(password));
+        document.getElementById('btn-bulk-qr-all').onclick = () => {
+          if (!filtered.length) { toast('No cards to show'); return; }
+          openQrSheetModal(filtered.map((c) => c.id));
+        };
         document.getElementById('btn-change-pass').onclick = () => openChangePasswordModal(password);
 
         document.querySelectorAll('[data-edit]').forEach((btn) => {
@@ -1466,8 +1471,9 @@
         <div class="modal" style="max-width:760px;">
           <div class="modal-header no-print">
             <h2 style="font-size:17px;font-weight:750;letter-spacing:-0.03em;">Printable QR Codes (${ids.length})</h2>
-            <div style="display:flex;gap:8px;">
-              <button id="qr-print" class="btn btn-primary btn-sm">Print / PDF</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button id="qr-zip" class="btn btn-primary btn-sm">Download All (ZIP)</button>
+              <button id="qr-print" class="btn btn-secondary btn-sm">Print / PDF</button>
               <button id="qr-close" class="btn btn-secondary btn-sm">Close</button>
             </div>
           </div>
@@ -1501,6 +1507,31 @@
 
     document.getElementById('qr-print').onclick = () => window.print();
     document.getElementById('qr-close').onclick = () => { root.innerHTML = ''; };
+    document.getElementById('qr-zip').onclick = async () => {
+      if (typeof window.JSZip === 'undefined') {
+        toast('ZIP library loading, use Print / PDF');
+        return;
+      }
+      const zip = new window.JSZip();
+      let count = 0;
+      ids.forEach((id) => {
+        const box = document.getElementById(`qr-box-${id}`);
+        const canvas = box?.querySelector('canvas');
+        const img = box?.querySelector('img');
+        const src = canvas ? canvas.toDataURL('image/png') : img?.src;
+        if (src && src.startsWith('data:image/png;base64,')) {
+          zip.file(`${id}.png`, src.split(',')[1], { base64: true });
+          count++;
+        }
+      });
+      if (!count) { toast('No QR images found'); return; }
+      const blob = await zip.generateAsync({ type: 'blob' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `markbull-qrs-${count}.zip`;
+      a.click();
+      toast(`Downloaded ${count} QR PNGs in ZIP`);
+    };
     document.querySelectorAll('[data-dl-qr]').forEach((btn) => {
       btn.onclick = () => {
         const id = btn.getAttribute('data-dl-qr');
