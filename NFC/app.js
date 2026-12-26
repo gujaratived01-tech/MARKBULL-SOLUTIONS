@@ -238,6 +238,17 @@
     return `https://www.google.com/search?q=${encodeURIComponent(shopName)}#lrd=${fidMatch[1]},3`;
   }
 
+  async function resolveShortMapsUrl(shortUrl) {
+    const endpoint = (cfg.GOOGLE_SHEET_WEBHOOK_URL || '').trim();
+    if (!endpoint) return null;
+    try {
+      const res = await fetch(`${endpoint}?resolveMaps=${encodeURIComponent(shortUrl)}`);
+      const data = await res.json();
+      if (data && data.ok && data.reviewUrl) return data.reviewUrl;
+    } catch (_) {}
+    return null;
+  }
+
   function getDefaultReviewSuggestions(bizName) {
     const name = (bizName || 'this place').trim();
     return [
@@ -1071,9 +1082,19 @@
           }
         };
         urlInput.onpaste = () => {
-          setTimeout(() => {
+          setTimeout(async () => {
             const val = urlInput.value.trim();
             if (val && links[idx].type === 'google_review') {
+              if (/^https?:\/\/(maps\.app\.goo\.gl|goo\.gl)\//i.test(val)) {
+                toast('Converting Google Maps link to Review link...');
+                const resolved = await resolveShortMapsUrl(val);
+                if (resolved) {
+                  links[idx].url = resolved;
+                  urlInput.value = resolved;
+                  toast('Direct Google Review link generated!');
+                  return;
+                }
+              }
               const fixed = normalizeUrl(val, 'google_review');
               links[idx].url = fixed;
               urlInput.value = fixed;
