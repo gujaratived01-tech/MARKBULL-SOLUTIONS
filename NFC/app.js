@@ -204,7 +204,7 @@
     el._timer = setTimeout(() => el.classList.add('hidden'), 2800);
   }
 
-  function parseAndBuildUpiParts(rawInput, bizName = '') {
+  function parseAndBuildUpiParts(rawInput) {
     const s = String(rawInput || '').trim();
     if (!s) return null;
     if (/^https?:\/\//i.test(s)) {
@@ -214,25 +214,17 @@
       const schemeMatch = s.match(/^(upi:\/\/pay|tez:\/\/upi\/pay|phonepe:\/\/pay|paytmmp:\/\/pay)/i);
       const schemeBase = schemeMatch ? schemeMatch[1] : 'upi://pay';
       const paMatch = s.match(/(?:^|[?&])pa=([^&]+)/i);
-      const pnMatch = s.match(/(?:^|[?&])pn=([^&]+)/i);
       const mcMatch = s.match(/(?:^|[?&])mc=(\d{4})(?:&|$)/i);
       const rawPa = paMatch ? paMatch[1].replace(/%40/gi, '@').trim() : '';
-      let pastedPn = '';
-      if (pnMatch) {
-        try { pastedPn = decodeURIComponent(pnMatch[1].replace(/\+/g, ' ')).trim(); }
-        catch (_) { pastedPn = pnMatch[1].trim(); }
-      }
-      const finalPn = String(bizName || '').trim() || pastedPn || 'Merchant';
       const mc = mcMatch ? mcMatch[1] : '';
       if (!rawPa) return null;
-      const query = `pa=${rawPa}&pn=${encodeURIComponent(finalPn)}${mc ? `&mc=${mc}` : ''}&cu=INR`;
-      return { isWebUrl: false, schemeBase, pa: rawPa, pn: finalPn, mc, query, url: `${schemeBase}?${query}` };
+      const query = `pa=${rawPa}${mc ? `&mc=${mc}` : ''}&cu=INR`;
+      return { isWebUrl: false, schemeBase, pa: rawPa, mc, query, url: `${schemeBase}?${query}` };
     }
     const candidatePa = s.replace(/%40/gi, '@').trim();
     if (/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(candidatePa)) {
-      const finalPn = String(bizName || '').trim() || 'Merchant';
-      const query = `pa=${candidatePa}&pn=${encodeURIComponent(finalPn)}&cu=INR`;
-      return { isWebUrl: false, schemeBase: 'upi://pay', pa: candidatePa, pn: finalPn, mc: '', query, url: `upi://pay?${query}` };
+      const query = `pa=${candidatePa}&cu=INR`;
+      return { isWebUrl: false, schemeBase: 'upi://pay', pa: candidatePa, mc: '', query, url: `upi://pay?${query}` };
     }
     return null;
   }
