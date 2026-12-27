@@ -8,7 +8,7 @@
   const LOGO_URL = 'assets/markbull-solutions-logo.jpg';
   const DEMO_STORAGE_KEY = 'markbull_demo_cards_v1';
   const DEMO_PASS_KEY = 'markbull_demo_pass_v1';
-  const SESSION_PASS_KEY = 'markbull_admin_session_pass';
+  const SESSION_PASS_KEY = 'markbull_admin_session_token';
 
   const CARD_THEMES = {
     'ivory-onyx': {
@@ -463,7 +463,7 @@
       if (!isSupabaseConfigured) {
         return demoLoadCards().find((c) => String(c.id) === String(id)) || null;
       }
-      const { data, error } = await sb.from('cards').select('*').eq('id', String(id)).maybeSingle();
+      const { data, error } = await sb.rpc('get_public_card', { p_id: String(id) });
       if (error) throw error;
       return data;
     },
@@ -475,19 +475,36 @@
         if (c && c.status === 'active') {
           c.scan_count = (c.scan_count || 0) + 1;
           demoSaveCards(cards);
+          return c.scan_count;
         }
-        return;
+        return 0;
       }
-      await sb.rpc('increment_scan', { p_id: String(id) });
+      const { data } = await sb.rpc('increment_scan', { p_id: String(id) });
+      return Number(data || 0);
     },
 
-    async verifyAdmin(password) {
+    async login(password) {
       if (!isSupabaseConfigured) {
-        return password === demoGetPass();
+        if (password !== demoGetPass()) throw new Error('Incorrect password');
+        return password;
       }
-      const { data, error } = await sb.rpc('verify_admin', { p_password: password });
+      const { data, error } = await sb.rpc('admin_login', { p_password: password });
+      if (error) throw error;
+      return data;
+    },
+
+    async verifyAdmin(token) {
+      if (!isSupabaseConfigured) {
+        return token === demoGetPass();
+      }
+      const { data, error } = await sb.rpc('is_valid_admin_auth', { p_auth: token });
       if (error) throw error;
       return Boolean(data);
+    },
+
+    async logout(token) {
+      if (!isSupabaseConfigured || !token) return;
+      await sb.rpc('admin_logout', { p_token: token }).catch(() => {});
     },
 
     async listCards(password) {
@@ -588,15 +605,15 @@
       return data;
     },
 
-    async changePassword(oldPass, newPass) {
+    async changePassword(token, newPass) {
       if (!isSupabaseConfigured) {
-        if (oldPass !== demoGetPass()) throw new Error('Current password is incorrect');
-        if (newPass.trim().length < 4) throw new Error('Password must be at least 4 characters');
+        if (token !== demoGetPass()) throw new Error('Session expired');
+        if (newPass.trim().length < 6) throw new Error('Password must be at least 6 characters');
         localStorage.setItem(DEMO_PASS_KEY, newPass.trim());
         return true;
       }
       const { data, error } = await sb.rpc('admin_change_password', {
-        p_old_password: oldPass,
+        p_token: token,
         p_new_password: newPass
       });
       if (error) throw error;
@@ -900,13 +917,9 @@
         e.preventDefault();
         const pass = document.getElementById('activate-pass').value;
         try {
-          const ok = await api.verifyAdmin(pass);
-          if (!ok) {
-            toast('Incorrect password');
-            return;
-          }
-          setSessionPass(pass);
-          openFirstTimeEditor(pass);
+          const token = await api.login(pass);
+          setSessionPass(token);
+          openFirstTimeEditor(token);
         } catch (err) {
           toast(err.message || 'Verification failed');
         }
@@ -1143,6 +1156,11 @@
         try {
           const saved = await api.upsertCard(password, payload);
           toast(`${card.id} activated`);
+          if (isFirstTime && !onDone) {
+            // Auto-logout immediately after first-time activation on a client's phone
+            await api.logout(password);
+            setSessionPass('');
+          }
           if (onDone) onDone();
           else renderPublicCard(saved);
         } catch (err) {
@@ -1310,13 +1328,9 @@
         e.preventDefault();
         const pass = document.getElementById('admin-pass-input').value;
         try {
-          const ok = await api.verifyAdmin(pass);
-          if (!ok) {
-            toast('Incorrect password');
-            return;
-          }
-          setSessionPass(pass);
-          loadDashboard(pass);
+          const token = await api.login(pass);
+          setSessionPass(token);
+          loadDashboard(token);
         } catch (err) {
           toast(err.message || 'Login failed');
         }
@@ -1451,7 +1465,8 @@
           filter = e.target.value;
           renderDash();
         };
-        document.getElementById('btn-logout').onclick = () => {
+        document.getElementById('btn-logout').onclick = async () => {
+          await api.logout(password);
           setSessionPass('');
           showLogin();
         };
@@ -1698,7 +1713,7 @@
             <button id="cp-close" class="btn btn-secondary btn-sm">✕</button>
           </div>
           <div class="field">
-            <label>New Password (min 4 characters)</label>
+            <label>New Password (min 6 characters)</label>
             <input id="cp-new" type="password" class="input" placeholder="Enter new password" />
           </div>
           <button id="cp-save" class="btn btn-primary btn-block">Update Password</button>
@@ -1710,7 +1725,6 @@
       const np = document.getElementById('cp-new').value;
       try {
         await api.changePassword(currentPass, np);
-        setSessionPass(np);
         toast('Admin password updated');
         root.innerHTML = '';
       } catch (err) {
@@ -1739,8 +1753,8 @@
           renderCardActivationGate(route.cardId);
         } else {
           renderPublicCard(card);
-          api.incrementScan(route.cardId).then(() => {
-            syncCardsToGoogleSheet([{ ...card, scan_count: (card.scan_count || 0) + 1, updated_at: new Date().toISOString() }]);
+          api.incrementScan(route.cardId).then((newCount) => {
+            syncCardsToGoogleSheet([{ ...card, scan_count: newCount || 1, updated_at: new Date().toISOString() }]);
           }).catch(() => {});
         }
       } catch (err) {
