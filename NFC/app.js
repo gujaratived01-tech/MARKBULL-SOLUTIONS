@@ -204,6 +204,51 @@
     el._timer = setTimeout(() => el.classList.add('hidden'), 2800);
   }
 
+  function parseAndBuildUpiParts(rawInput, bizName = '') {
+    const s = String(rawInput || '').trim();
+    if (!s) return null;
+    if (/^https?:\/\//i.test(s)) {
+      return { isWebUrl: true, url: s };
+    }
+    if (/^(upi|tez|phonepe|paytmmp):\/\//i.test(s) || /(?:^|[?&])pa=/i.test(s)) {
+      const schemeMatch = s.match(/^(upi:\/\/pay|tez:\/\/upi\/pay|phonepe:\/\/pay|paytmmp:\/\/pay)/i);
+      const schemeBase = schemeMatch ? schemeMatch[1] : 'upi://pay';
+      const paMatch = s.match(/(?:^|[?&])pa=([^&]+)/i);
+      const pnMatch = s.match(/(?:^|[?&])pn=([^&]+)/i);
+      const mcMatch = s.match(/(?:^|[?&])mc=(\d{4})(?:&|$)/i);
+      const rawPa = paMatch ? paMatch[1].replace(/%40/gi, '@').trim() : '';
+      let pastedPn = '';
+      if (pnMatch) {
+        try { pastedPn = decodeURIComponent(pnMatch[1].replace(/\+/g, ' ')).trim(); }
+        catch (_) { pastedPn = pnMatch[1].trim(); }
+      }
+      const finalPn = String(bizName || '').trim() || pastedPn || 'Merchant';
+      const mc = mcMatch ? mcMatch[1] : '';
+      if (!rawPa) return null;
+      const query = `pa=${rawPa}&pn=${encodeURIComponent(finalPn)}${mc ? `&mc=${mc}` : ''}&cu=INR`;
+      return { isWebUrl: false, schemeBase, pa: rawPa, pn: finalPn, mc, query, url: `${schemeBase}?${query}` };
+    }
+    const candidatePa = s.replace(/%40/gi, '@').trim();
+    if (/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(candidatePa)) {
+      const finalPn = String(bizName || '').trim() || 'Merchant';
+      const query = `pa=${candidatePa}&pn=${encodeURIComponent(finalPn)}&cu=INR`;
+      return { isWebUrl: false, schemeBase: 'upi://pay', pa: candidatePa, pn: finalPn, mc: '', query, url: `upi://pay?${query}` };
+    }
+    return null;
+  }
+
+  function buildAllUpiAppLinks(rawInput, bizName = '') {
+    const parts = parseAndBuildUpiParts(rawInput, bizName);
+    if (!parts || parts.isWebUrl) return null;
+    return {
+      query: parts.query,
+      generic: `upi://pay?${parts.query}`,
+      gpay: `tez://upi/pay?${parts.query}`,
+      phonepe: `phonepe://pay?${parts.query}`,
+      paytm: `paytmmp://pay?${parts.query}`
+    };
+  }
+
   function normalizeUrl(raw, linkType = '', bizName = '') {
     let s = String(raw || '').trim();
     if (!s) return '';
@@ -215,29 +260,8 @@
       if (digits.length > 0) return `https://wa.me/${digits}`;
     }
     if (linkType === 'upi') {
-      const buildUpiLink = (schemeBase, rawPa, name) => {
-        const cleanPa = String(rawPa || '').trim();
-        const cleanPn = encodeURIComponent(String(name || 'Merchant').trim());
-        return `${schemeBase}?pa=${cleanPa}&pn=${cleanPn}&cu=INR`;
-      };
-      const appMatch = s.match(/^(upi:\/\/pay|tez:\/\/upi\/pay|phonepe:\/\/pay|paytmmp:\/\/pay)(?:\?(.*))?$/i);
-      if (appMatch) {
-        const schemeBase = appMatch[1];
-        const query = appMatch[2] || '';
-        const paMatch = query.match(/(?:^|&)pa=([^&]+)/i);
-        const pnMatch = query.match(/(?:^|&)pn=([^&]+)/i);
-        const existingPa = paMatch ? decodeURIComponent(paMatch[1]).trim() : '';
-        const existingPn = pnMatch ? decodeURIComponent(pnMatch[1]).trim() : '';
-        if (existingPa) {
-          return buildUpiLink(schemeBase, existingPa, bizName || existingPn || 'Merchant');
-        }
-        return s;
-      }
-      // Convert plain UPI ID (e.g. shop@okicici) to clean UPI intent link with raw @
-      if (/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(s)) {
-        return buildUpiLink('upi://pay', s, bizName || 'Merchant');
-      }
-      return s;
+      const parsed = parseAndBuildUpiParts(s, bizName);
+      return parsed ? parsed.url : s;
     }
     if (linkType === 'google_review' && /^ChIJ[A-Za-z0-9_-]{10,}$/.test(s)) {
       return `https://search.google.com/local/writereview?placeid=${encodeURIComponent(s)}`;
@@ -704,9 +728,9 @@
             const btnBg = isOdd ? t.btnOddBg : t.btnEvenBg;
             const btnText = isOdd ? t.btnOddText : t.btnEvenText;
             const hasSuggestions = l.type === 'google_review' && Array.isArray(l.suggestions) && l.suggestions.length > 0;
-            const isUpiScheme = /^(upi:\/\/pay|tez:\/\/upi\/pay|phonepe:\/\/pay|paytmmp:\/\/pay)/i.test(href);
+            const isDirectAppScheme = /^(upi:|tez:|phonepe:|paytmmp:|tel:|mailto:)/i.test(href);
             return `
-              <a class="hub-link-btn" href="${esc(href)}" ${hasSuggestions ? `data-review-idx="${idx}"` : (isUpiScheme ? `data-upi-idx="${idx}"` : `target="_blank" rel="noopener noreferrer"`)} style="background:${btnBg};color:${btnText};">
+              <a class="hub-link-btn" href="${esc(href)}" ${hasSuggestions ? `data-review-idx="${idx}"` : (isDirectAppScheme ? '' : `target="_blank" rel="noopener noreferrer"`)} style="background:${btnBg};color:${btnText};">
                 <span class="hub-link-icon">${p.icon}</span>
                 <span class="hub-link-text">
                   <span>${esc(l.label || p.label)}</span>
@@ -745,71 +769,6 @@
         openReviewSuggestionsModal(link, normalizeUrl(link.url, link.type));
       };
     });
-
-    document.querySelectorAll('[data-upi-idx]').forEach((el) => {
-      el.onclick = (e) => {
-        e.preventDefault();
-        const link = activeLinks[Number(el.getAttribute('data-upi-idx'))];
-        openUpiPayModal(normalizeUrl(link.url, 'upi', card.business_name), card.business_name);
-      };
-    });
-  }
-
-  function openUpiPayModal(upiUrl, bizName) {
-    const root = document.getElementById('rev-modal-root');
-    const paMatch = String(upiUrl).match(/[?&]pa=([^&]+)/i);
-    const upiId = paMatch ? decodeURIComponent(paMatch[1]) : upiUrl;
-
-    root.innerHTML = `
-      <div class="rev-modal-backdrop">
-        <div class="rev-modal" style="text-align:center;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-            <span class="kicker" style="color:#d4af37;">UPI PAYMENT</span>
-            <button id="upi-close" class="btn btn-secondary btn-sm">✕</button>
-          </div>
-          <h2 style="font-size:18px;font-weight:800;margin-bottom:4px;">${esc(bizName || 'Pay via UPI')}</h2>
-          <p style="font-size:12px;color:#999999;margin-bottom:16px;">
-            Copy UPI ID or Save QR to scan in GPay / PhonePe / Paytm
-          </p>
-          <div style="background:#ffffff;padding:16px;display:inline-flex;flex-direction:column;align-items:center;gap:8px;border-radius:12px;margin-bottom:14px;">
-            <div id="upi-qr-box"></div>
-            <span style="color:#080808;font-size:12px;font-weight:700;">${esc(upiId)}</span>
-          </div>
-          <div style="display:flex;flex-direction:column;gap:8px;">
-            <a href="${esc(upiUrl)}" class="btn btn-primary btn-block">Open UPI App (GPay / PhonePe) ↗</a>
-            <button type="button" id="upi-copy-btn" class="btn btn-secondary btn-block">Copy UPI ID (${esc(upiId)})</button>
-            <button type="button" id="upi-save-qr" class="btn btn-secondary btn-block">Save UPI QR Image</button>
-          </div>
-        </div>
-      </div>
-    `;
-
-    new QRCode(document.getElementById('upi-qr-box'), {
-      text: upiUrl,
-      width: 180,
-      height: 180,
-      correctLevel: QRCode.CorrectLevel.M
-    });
-
-    document.getElementById('upi-close').onclick = () => { root.innerHTML = ''; };
-    document.getElementById('upi-copy-btn').onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(upiId);
-        toast('UPI ID copied! Paste in GPay / PhonePe / Paytm');
-      } catch (_) {
-        toast(upiId);
-      }
-    };
-    document.getElementById('upi-save-qr').onclick = () => {
-      const box = document.getElementById('upi-qr-box');
-      const src = box?.querySelector('canvas')?.toDataURL('image/png') || box?.querySelector('img')?.src;
-      if (!src) return;
-      const a = document.createElement('a');
-      a.href = src;
-      a.download = `upi-${upiId}.png`;
-      a.click();
-      toast('QR saved — scan from Gallery in any UPI app');
-    };
   }
 
   function openReviewSuggestionsModal(link, targetUrl) {
@@ -1041,7 +1000,16 @@
 
       renderLinksList();
 
-      document.getElementById('ed-name').oninput = (e) => { formState.business_name = e.target.value; };
+      document.getElementById('ed-name').oninput = (e) => {
+        formState.business_name = e.target.value;
+        document.querySelectorAll('.link-row').forEach((row) => {
+          const i = Number(row.getAttribute('data-idx'));
+          const prevEl = row.querySelector('.upi-preview-val');
+          if (prevEl && links[i] && links[i].type === 'upi') {
+            prevEl.textContent = normalizeUrl(links[i].url, 'upi', formState.business_name) || 'Enter UPI ID or scanned QR link';
+          }
+        });
+      };
       document.getElementById('ed-owner-name').oninput = (e) => { formState.owner_name = e.target.value; };
       document.getElementById('ed-owner-phone').oninput = (e) => { formState.owner_phone = e.target.value; };
       document.getElementById('ed-tagline').oninput = (e) => { formState.tagline = e.target.value; };
@@ -1221,6 +1189,12 @@
               </div>
               <div class="field" style="margin-bottom:0;">
                 <input class="input link-url" placeholder="${l.type === 'google_review' ? 'Paste Google Maps location or review URL' : esc(p.placeholder)}" value="${esc(l.url)}" />
+                ${l.type === 'upi' ? `
+                  <div style="margin-top:8px;padding:8px 10px;background:#141414;border:1px solid var(--line);font-size:11px;word-break:break-all;">
+                    <span class="micro" style="color:#888888;display:block;margin-bottom:3px;">CLEAN UPI LINK PREVIEW</span>
+                    <span class="upi-preview-val" style="color:#d9d9d9;">${esc(normalizeUrl(l.url, 'upi', formState.business_name) || 'Enter UPI ID or scanned QR link')}</span>
+                  </div>
+                ` : ''}
               </div>
             </div>
           `;
@@ -1237,20 +1211,33 @@
         };
         row.querySelector('.link-label').oninput = (e) => { links[idx].label = e.target.value; };
         const urlInput = row.querySelector('.link-url');
+        const upiPrevEl = row.querySelector('.upi-preview-val');
         urlInput.oninput = (e) => {
           links[idx].url = e.target.value.trim();
+          if (upiPrevEl && links[idx].type === 'upi') {
+            upiPrevEl.textContent = normalizeUrl(links[idx].url, 'upi', formState.business_name) || 'Enter UPI ID or scanned QR link';
+          }
         };
         urlInput.onblur = (e) => {
           const val = e.target.value.trim();
-          if (val && (links[idx].type === 'google_review' || links[idx].type === 'whatsapp')) {
-            const fixed = normalizeUrl(val, links[idx].type);
+          if (val && (links[idx].type === 'google_review' || links[idx].type === 'whatsapp' || links[idx].type === 'upi')) {
+            const fixed = normalizeUrl(val, links[idx].type, formState.business_name);
             links[idx].url = fixed;
             e.target.value = fixed;
+            if (upiPrevEl && links[idx].type === 'upi') upiPrevEl.textContent = fixed;
           }
         };
         urlInput.onpaste = () => {
           setTimeout(async () => {
             const val = urlInput.value.trim();
+            if (val && links[idx].type === 'upi') {
+              const fixed = normalizeUrl(val, 'upi', formState.business_name);
+              links[idx].url = fixed;
+              urlInput.value = fixed;
+              if (upiPrevEl) upiPrevEl.textContent = fixed;
+              toast('UPI link cleaned & ready');
+              return;
+            }
             if (val && links[idx].type === 'google_review') {
               if (/^https?:\/\/(maps\.app\.goo\.gl|goo\.gl)\//i.test(val)) {
                 toast('Converting Google Maps link to Review link...');
