@@ -215,11 +215,27 @@
       if (digits.length > 0) return `https://wa.me/${digits}`;
     }
     if (linkType === 'upi') {
-      if (/^upi:\/\/pay/i.test(s)) return s;
-      // Convert plain UPI ID (e.g. shop@okicici) to standard NPCI UPI intent link
+      const buildUpiLink = (schemeBase, rawPa, name) => {
+        const cleanPa = String(rawPa || '').trim();
+        const cleanPn = encodeURIComponent(String(name || 'Merchant').trim());
+        return `${schemeBase}?pa=${cleanPa}&pn=${cleanPn}&cu=INR`;
+      };
+      const appMatch = s.match(/^(upi:\/\/pay|tez:\/\/upi\/pay|phonepe:\/\/pay|paytmmp:\/\/pay)(?:\?(.*))?$/i);
+      if (appMatch) {
+        const schemeBase = appMatch[1];
+        const query = appMatch[2] || '';
+        const paMatch = query.match(/(?:^|&)pa=([^&]+)/i);
+        const pnMatch = query.match(/(?:^|&)pn=([^&]+)/i);
+        const existingPa = paMatch ? decodeURIComponent(paMatch[1]).trim() : '';
+        const existingPn = pnMatch ? decodeURIComponent(pnMatch[1]).trim() : '';
+        if (existingPa) {
+          return buildUpiLink(schemeBase, existingPa, bizName || existingPn || 'Merchant');
+        }
+        return s;
+      }
+      // Convert plain UPI ID (e.g. shop@okicici) to clean UPI intent link with raw @
       if (/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(s)) {
-        const pn = encodeURIComponent((bizName || 'Merchant').trim());
-        return `upi://pay?pa=${encodeURIComponent(s)}&pn=${pn}&cu=INR`;
+        return buildUpiLink('upi://pay', s, bizName || 'Merchant');
       }
       return s;
     }
@@ -671,7 +687,7 @@
             const btnBg = isOdd ? t.btnOddBg : t.btnEvenBg;
             const btnText = isOdd ? t.btnOddText : t.btnEvenText;
             const hasSuggestions = l.type === 'google_review' && Array.isArray(l.suggestions) && l.suggestions.length > 0;
-            const isUpiScheme = /^upi:\/\/pay/i.test(href);
+            const isUpiScheme = /^(upi:\/\/pay|tez:\/\/upi\/pay|phonepe:\/\/pay|paytmmp:\/\/pay)/i.test(href);
             return `
               <a class="hub-link-btn" href="${esc(href)}" ${hasSuggestions ? `data-review-idx="${idx}"` : (isUpiScheme ? `data-upi-idx="${idx}"` : `target="_blank" rel="noopener noreferrer"`)} style="background:${btnBg};color:${btnText};">
                 <span class="hub-link-icon">${p.icon}</span>
