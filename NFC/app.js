@@ -776,7 +776,8 @@
             <span style="color:#080808;font-size:12px;font-weight:700;">${esc(upiId)}</span>
           </div>
           <div style="display:flex;flex-direction:column;gap:8px;">
-            <button type="button" id="upi-copy-btn" class="btn btn-primary btn-block">Copy UPI ID (${esc(upiId)})</button>
+            <a href="${esc(upiUrl)}" class="btn btn-primary btn-block">Open UPI App (GPay / PhonePe) ↗</a>
+            <button type="button" id="upi-copy-btn" class="btn btn-secondary btn-block">Copy UPI ID (${esc(upiId)})</button>
             <button type="button" id="upi-save-qr" class="btn btn-secondary btn-block">Save UPI QR Image</button>
           </div>
         </div>
