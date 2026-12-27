@@ -520,7 +520,9 @@
 
     async logout(token) {
       if (!isSupabaseConfigured || !token) return;
-      await sb.rpc('admin_logout', { p_token: token }).catch(() => {});
+      try {
+        await sb.rpc('admin_logout', { p_token: token });
+      } catch (_) {}
     },
 
     async listCards(password) {
